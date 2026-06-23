@@ -485,8 +485,13 @@ class SessionManager:
         if row is None:
             return None
 
-        # Only restore ACP sessions.
-        if row.get("source") != "acp":
+        # Restore ACP sessions and interactive (`hermes chat`) sessions. The
+        # latter persist with source='cli'/'tui'; they must be loadable so a
+        # remote control handoff can continue an interactive conversation over
+        # ACP (the history is replayed by `load_session`/`resume_session`).
+        # Automated sources (e.g. cron/batch) are intentionally not resumable
+        # into an interactive ACP session.
+        if row.get("source") not in ("acp", "cli", "tui"):
             return None
 
         # Extract cwd from model_config.

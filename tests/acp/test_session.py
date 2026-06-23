@@ -78,6 +78,37 @@ class TestCreateSession:
         assert manager.get_session("does-not-exist") is None
 
 
+class TestRestoreInteractiveSession:
+    """ACP must be able to resume a session created by an interactive front-end.
+
+    ``hermes chat`` persists sessions with ``source='cli'``. A Happier
+    local->remote control handoff spawns ``hermes acp --resume <chat-id>``; the
+    adapter must restore that session and replay its history so the conversation
+    continues on the phone. Previously ``_restore`` rejected any
+    ``source != 'acp'``, so ``session/load`` answered "not found".
+    """
+
+    def test_restore_loads_interactive_cli_session(self, manager):
+        db = manager._get_db()
+        sid = "20260622_143737_266fe2"  # cli id-space: <timestamp>_<hash>
+        db.create_session(session_id=sid, source="cli", model="test-model")
+        db.replace_messages(
+            sid,
+            [
+                {"role": "user", "content": "hello from chat"},
+                {"role": "assistant", "content": "hi from hermes"},
+            ],
+        )
+        # Not in memory -> get_session must restore it from the shared DB.
+        state = manager.get_session(sid)
+        assert state is not None
+        assert state.session_id == sid
+        assert state.history == [
+            {"role": "user", "content": "hello from chat"},
+            {"role": "assistant", "content": "hi from hermes"},
+        ]
+
+
 
 
 # ---------------------------------------------------------------------------
@@ -432,13 +463,13 @@ class TestPersistence:
         mc = json.loads(row["model_config"])
         assert mc["cwd"] == "/new"
 
-    def test_only_restores_acp_sessions(self, manager):
-        """get_session should not restore non-ACP sessions from DB."""
+    def test_does_not_restore_automated_sessions(self, manager):
+        """get_session restores interactive sessions (acp/cli/tui) so a control
+        handoff can continue them, but must not pull automated sessions (e.g.
+        cron/batch) into an interactive ACP session."""
         db = manager._get_db()
-        # Manually create a CLI session in the DB.
-        db.create_session(session_id="cli-session-123", source="cli", model="test")
-        # Should not be found via ACP SessionManager.
-        assert manager.get_session("cli-session-123") is None
+        db.create_session(session_id="cron-session-123", source="cron", model="test")
+        assert manager.get_session("cron-session-123") is None
 
     def test_sessions_searchable_via_fts(self, manager):
         """ACP sessions stored in SessionDB are searchable via FTS5."""
